@@ -1,0 +1,30 @@
+services:
+  dsh-tavern:
+    # 先复制 .env.example 为 .env，填上 DOCKERHUB_USER 与 DSH_TRUSTED_EXTRA_HOSTS。
+    image: docker.io/${DOCKERHUB_USER:?请在 .env 中设置 DOCKERHUB_USER}/dsh-tavern:${DSH_TAVERN_TAG:-latest}
+    container_name: dsh-tavern
+    restart: unless-stopped
+
+    # 只发布到宿主机端口；界面链接带访问 token，请不要把端口直接暴露到公网。
+    # 局域网访问示例：http://<NAS局域网IP>:<TAVERN_PORT>/
+    ports:
+      - "${TAVERN_PORT:-18081}:3081"
+
+    environment:
+      # 容器内监听端口，与上面的 3081 保持一致。
+      DSH_TAVERN_PORT: "3081"
+      # 留空则由入口脚本自动识别容器自己的 IPv4；一般不需要设置。
+      DSH_TAVERN_BIND: "${DSH_TAVERN_BIND:-}"
+      # 关键：浏览器地址栏里 NAS 的 authority（host 或 host:port）。
+      # 例：192.168.1.100:18081 或 tavern.example.com；多个用逗号分隔。
+      DSH_TRUSTED_EXTRA_HOSTS: "${DSH_TRUSTED_EXTRA_HOSTS:-}"
+      # 1=镜像版本变化时自动调用官方安装器更新 /data（保留数据）；0=跳过。
+      DSH_TAVERN_AUTO_UPDATE: "${DSH_TAVERN_AUTO_UPDATE:-1}"
+      # 运行时更新使用的 npm 源；国内默认用 npmmirror。
+      DSH_TAVERN_NPM_REGISTRY: "${DSH_TAVERN_NPM_REGISTRY:-https://registry.npmmirror.com}"
+      TZ: "${TZ:-Asia/Shanghai}"
+
+    volumes:
+      # /data 保存程序、配置、API Key、人物卡、存档、日志和备份等全部内容。
+      # 首次启动时入口脚本会把镜像内置的初始安装复制进这个目录。
+      - "${TAVERN_DATA_DIR:-./dsh-tavern-data}:/data"
