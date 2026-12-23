@@ -20,6 +20,9 @@ services:
       # 兼容代理允许的浏览器 Host（逗号分隔，支持 *.ugdocker.link 和 host:port）。
       # 留空时只允许 localhost/127.0.0.1；局域网/UGOS 远程访问必须填写。
       TAVERN_PROXY_ALLOWED_HOSTS: "${TAVERN_PROXY_ALLOWED_HOSTS:-}"
+      # 可选：自动登录书签的固定密钥。设置后访问 /__tavern_login?key=<密钥>
+      # 会自动读取当前 token 并登录。留空 = 不启用该入口。
+      TAVERN_AUTO_LOGIN_KEY: "${TAVERN_AUTO_LOGIN_KEY:-}"
       # 留空则由入口脚本自动识别容器自己的 IPv4；一般不需要设置。
       DSH_TAVERN_BIND: "${DSH_TAVERN_BIND:-}"
       # 关键：浏览器地址栏里 NAS 的 authority（host 或 host:port）。

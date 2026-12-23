@@ -118,14 +118,63 @@ if [ -n "${PROXY_PID}" ]; then
   log "推荐把宿主机端口映射到容器的 ${PROXY_PORT}（兼容代理），这样局域网、UGOS 远程入口等都可用；直连 3081 仍然可用。"
 fi
 
+read_pid() {
+  node -e '
+    const fs = require("node:fs");
+    try {
+      const record = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+      if (Number.isInteger(record.pid) && record.pid > 0) process.stdout.write(String(record.pid));
+    } catch {}
+  ' "${PID_FILE}"
+}
+
 # dsh-tavern start 会 fork 并立即返回，这里守住服务进程，避免容器直接退出。
-while kill -0 "${PID}" 2>/dev/null; do
+# 酒馆界面/CLI 自己更新或“重启服务”时，旧进程退出后由更新器拉起新 PID，
+# 所以旧 PID 消失时先看 PID 记录有没有换成新进程，不能直接退出容器。
+while :; do
   if [ -n "${PROXY_PID}" ] && ! kill -0 "${PROXY_PID}" 2>/dev/null; then
     log "兼容代理进程已退出，容器退出。"
     exit 1
   fi
+
+  if ! kill -0 "${PID}" 2>/dev/null; then
+    NEW_PID="$(read_pid)"
+    if [ -n "${NEW_PID}" ] && [ "${NEW_PID}" != "${PID}" ] && kill -0 "${NEW_PID}" 2>/dev/null; then
+      log "DSH Tavern 已由更新/重启拉起新进程：PID ${PID} → ${NEW_PID}，容器继续运行。"
+      PID="${NEW_PID}"
+      continue
+    fi
+
+    # 更新器可能正在替换文件并重启服务，最多等约 60 秒。
+    WAIT=0
+    while [ "${WAIT}" -lt 30 ]; do
+      sleep 2
+      WAIT=$((WAIT + 1))
+      NEW_PID="$(read_pid)"
+      if [ -n "${NEW_PID}" ] && kill -0 "${NEW_PID}" 2>/dev/null; then
+        break
+      fi
+    done
+
+    if [ -n "${NEW_PID}" ] && kill -0 "${NEW_PID}" 2>/dev/null; then
+      log "DSH Tavern 已由更新/重启拉起新进程：PID ${PID} → ${NEW_PID}，容器继续运行。"
+      PID="${NEW_PID}"
+      continue
+    fi
+
+    log "DSH Tavern 进程已退出且 60 秒内没有新进程，尝试重新启动服务……"
+    if dsh-tavern start; then
+      NEW_PID="$(read_pid)"
+      if [ -n "${NEW_PID}" ] && kill -0 "${NEW_PID}" 2>/dev/null; then
+        PID="${NEW_PID}"
+        log "DSH Tavern 已重新启动：PID ${PID}。"
+        continue
+      fi
+    fi
+
+    log "DSH Tavern 重新启动失败，容器退出（由 restart 策略决定是否重启）。"
+    exit 1
+  fi
+
   sleep 2
 done
-
-log "DSH Tavern 进程已退出，容器退出（由 restart 策略决定是否重启）。"
-exit 1

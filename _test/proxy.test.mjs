@@ -1,5 +1,8 @@
 import http from 'node:http'
 import assert from 'node:assert/strict'
+import { writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 // 上游假服务：记录看到的 Host / Origin，并原样返回。
 let seen = null
@@ -25,14 +28,19 @@ process.env.DSH_TAVERN_BIND = '127.0.0.1'
 process.env.DSH_TAVERN_PORT = String(upstreamPort)
 process.env.TAVERN_PROXY_PORT = String(proxyPort)
 process.env.TAVERN_PROXY_ALLOWED_HOSTS = '*.ugdocker.link,192.168.1.100:36939'
+const tokenLog = path.join(tmpdir(), `tavern-proxy-test-${process.pid}.log`)
+writeFileSync(tokenLog, '打开网页：http://172.18.0.5:3081/?token=OLDTOKEN\n打开网页：http://172.18.0.5:3081/?token=NEWTOKEN\n')
+process.env.TAVERN_TOKEN_LOG_FILE = tokenLog
+process.env.TAVERN_AUTO_LOGIN_KEY = 'test-auto-login-secret'
 
 await import('../compat-proxy.mjs')
 await new Promise((resolve) => setTimeout(resolve, 200))
 
 function request(path, headers = {}) {
   return new Promise((resolve, reject) => {
+    const method = path === '/redirect' || path.startsWith('/__tavern_login') ? 'GET' : 'POST'
     const req = http.request(
-      { host: '127.0.0.1', port: proxyPort, path, method: path === '/redirect' ? 'GET' : 'POST', headers },
+      { host: '127.0.0.1', port: proxyPort, path, method, headers },
       (res) => {
         let body = ''
         res.setEncoding('utf8')
@@ -89,6 +97,18 @@ res = await request('/redirect', { Host: remoteHost, Origin: `https://${remoteHo
 assert.equal(res.status, 302)
 assert.equal(res.headers.location, '/after-login')
 console.log('7 Location rewrite ok')
+
+// 8. 自动登录书签：错误 key 拒绝。
+res = await request('/__tavern_login?key=wrong', { Host: `192.168.1.100:36939` })
+assert.equal(res.status, 403, res.body)
+console.log('8 auto-login wrong key rejected ok')
+
+// 9. 自动登录书签：正确 key 303 到日志里最新的 token。
+res = await request('/__tavern_login?key=test-auto-login-secret', { Host: `192.168.1.100:36939` })
+assert.equal(res.status, 303, res.body)
+assert.equal(res.headers.location, '/?token=NEWTOKEN')
+assert.equal(res.headers['cache-control'], 'no-store')
+console.log('9 auto-login bookmark redirects to latest token ok')
 
 upstream.close()
 process.exit(0)

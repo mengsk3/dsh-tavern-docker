@@ -116,6 +116,28 @@ dsh web authentication required; reopen the URL printed by dsh web.
 
 这是正常提示，必须使用带 `?token=...` 的完整链接。token 是访问凭证，不要发给别人。
 
+DSH 在首次用 token 登录后会写入一个按浏览器来源区分、默认有效 30 天的 HttpOnly Cookie；只要一直使用同一个地址（同一协议、主机和端口）且浏览器不清除 Cookie，后续直接打开根地址即可，不需要再复制 token。若仍经常被要求登录，通常是换了来源（如 IP 和远程域名是不同来源）、用了无痕窗口或浏览器清理了 Cookie。
+
+### 不想每次复制 token：自动登录书签（可选）
+
+如果希望有一个固定书签，在任何容器重启或自行更新后都能直接进入，可以设置 `TAVERN_AUTO_LOGIN_KEY`：
+
+1. 生成一串足够长的随机密钥（建议 32 位以上，只包含字母、数字、`-`、`_`）。
+2. 在容器环境变量中增加：
+
+   ```text
+   TAVERN_AUTO_LOGIN_KEY=<你的随机密钥>
+   ```
+
+3. 重启/重建容器后，把下面地址保存为书签：
+
+   ```text
+   局域网：http://<NAS局域网IP>:<宿主机端口>/__tavern_login?key=<你的随机密钥>
+   UGOS 远程：https://<当前UGOS远程域名>/__tavern_login?key=<你的随机密钥>
+   ```
+
+兼容代理收到该请求后，会从 `/data/logs/tavern.log` 读取**当前最新的 token**，然后 303 跳转到 `/?token=...`。所以容器重启、token 变化、甚至 UGOS `cnXX` 节点变化，书签都不需要改。该地址包含固定登录密钥，等同于持久凭据，请勿分享；密钥泄露后改掉环境变量并重启容器即可作废。不需要自动登录时不要设置 `TAVERN_AUTO_LOGIN_KEY`。
+
 ## 局域网、远程访问与信任地址
 
 DSH 的 Web 服务有 Host/Origin 信任栅栏。DSH Tavern 命令行版启动时只会把容器内绑定地址加入信任列表，所以从 NAS 的局域网 IP 或远程域名访问时，必须通过 `DSH_TRUSTED_EXTRA_HOSTS` 放行浏览器地址栏里的 authority。
@@ -183,6 +205,7 @@ UGOS 的远程访问会提供一个形如 `https://app-<...>.cn21.ugdocker.link/
 | `TAVERN_PROXY_PORT` | `8080` | 兼容代理在容器内监听的端口，应作为 UGOS/Compose 的端口映射目标。设为 `0` 或 `TAVERN_COMPAT_PROXY=0` 可关闭兼容代理。 |
 | `TAVERN_COMPAT_PROXY` | `1` | `1`：启用兼容代理（8080→3081）；`0`：关闭。 |
 | `TAVERN_PROXY_ALLOWED_HOSTS` | 空（仅回环） | 兼容代理允许的浏览器 Host，英文逗号分隔；支持 `*.ugdocker.link` 与 `host:port`。走 8080 访问时必须把实际访问地址列进去，否则代理返回 403。 |
+| `TAVERN_AUTO_LOGIN_KEY` | 空（不启用） | 自动登录书签的固定密钥。设置后访问 `/__tavern_login?key=<密钥>` 会自动读取当前 token 并登录；不设置则该入口关闭。 |
 | `DSH_TAVERN_BIND` | 自动识别 | 容器内监听的网卡 IP，一般不用设置；不能填 `0.0.0.0`。 |
 | `DSH_TAVERN_AUTO_UPDATE` | `1` | `1`：镜像版本标记变化时调用官方安装器更新 `/data`（保留数据）；`0`：跳过更新，继续使用数据目录里的版本。 |
 | `DSH_TAVERN_NPM_REGISTRY` | `https://registry.npmmirror.com` | 运行时更新使用的 npm 源；可改为 `https://registry.npmjs.org`。 |

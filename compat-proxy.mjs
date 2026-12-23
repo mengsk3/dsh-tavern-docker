@@ -21,11 +21,17 @@
 //   3. WebSocket 升级请求走同样的 Host/Origin 校验与改写。
 
 import http from 'node:http'
+import { createHash, timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 
 const targetHost = process.env.DSH_TAVERN_BIND || '127.0.0.1'
 const targetPort = Number(process.env.DSH_TAVERN_PORT || 3081)
 const listenPort = Number(process.env.TAVERN_PROXY_PORT || 8080)
 const rawAllowList = String(process.env.TAVERN_PROXY_ALLOWED_HOSTS || '').trim()
+const autoLoginKey = String(process.env.TAVERN_AUTO_LOGIN_KEY || '')
+const tokenLogFile =
+  process.env.TAVERN_TOKEN_LOG_FILE ||
+  `${process.env.DSH_TAVERN_CLI_HOME || '/data'}/logs/tavern.log`
 
 if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
   console.error(`[compat-proxy] 无效的 DSH_TAVERN_PORT: ${process.env.DSH_TAVERN_PORT}`)
@@ -140,6 +146,53 @@ function isAllowedRequest(headers) {
   return isAllowedOrigin(headers.origin, headers.host)
 }
 
+function keysEqual(left, right) {
+  const leftHash = createHash('sha256').update(left).digest()
+  const rightHash = createHash('sha256').update(right).digest()
+  return timingSafeEqual(leftHash, rightHash)
+}
+
+/** 从 tavern.log 里取最后一次出现的 token（服务重启/更新后日志会追加新的 token）。 */
+function readCurrentToken() {
+  let text
+  try {
+    text = readFileSync(tokenLogFile, 'utf8')
+  } catch {
+    return null
+  }
+  const pattern = /[?&]token=([A-Za-z0-9_-]+)/g
+  let match
+  let last = null
+  while ((match = pattern.exec(text)) !== null) last = match[1]
+  return last
+}
+
+function handleAutoLogin(req, res, requestUrl) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' })
+    res.end('method not allowed')
+    return
+  }
+  const provided = requestUrl.searchParams.get('key') || ''
+  if (!provided || !keysEqual(provided, autoLoginKey)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end('compat-proxy: invalid auto-login key')
+    return
+  }
+  const token = readCurrentToken()
+  if (!token) {
+    res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+    res.end('compat-proxy: cannot read current launch token from tavern log yet')
+    return
+  }
+  res.writeHead(303, {
+    Location: `/?token=${encodeURIComponent(token)}`,
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+  })
+  res.end()
+}
+
 function rewriteRequestHeaders(source) {
   const headers = { ...source }
   headers.host = internalAuthority
@@ -174,6 +227,21 @@ const server = http.createServer((req, res) => {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
     res.end('compat-proxy: host/origin not allowed')
     return
+  }
+
+  if (autoLoginKey) {
+    let requestUrl
+    try {
+      requestUrl = new URL(req.url || '/', 'http://localhost')
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('compat-proxy: invalid URL')
+      return
+    }
+    if (requestUrl.pathname === '/__tavern_login') {
+      handleAutoLogin(req, res, requestUrl)
+      return
+    }
   }
 
   let upstream
@@ -260,6 +328,7 @@ server.on('clientError', (_error, socket) => {
 server.listen(listenPort, '0.0.0.0', () => {
   console.log(
     `[compat-proxy] 监听 0.0.0.0:${listenPort} -> ${targetHost}:${targetPort}；` +
-      `后端 Host/Origin 统一改写为 ${internalAuthority}；允许的 Host: ${rawAllowList || '(仅回环地址)'}`,
+      `后端 Host/Origin 统一改写为 ${internalAuthority}；允许的 Host: ${rawAllowList || '(仅回环地址)'}；` +
+      `自动登录入口: ${autoLoginKey ? '/__tavern_login?key=***' : '未启用'}`,
   )
 })
