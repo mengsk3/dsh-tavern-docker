@@ -32,6 +32,7 @@ DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081
 TAVERN_DATA_DIR=./dsh-tavern-data
 DSH_TAVERN_AUTO_UPDATE=1
 DSH_TAVERN_NPM_REGISTRY=https://registry.npmmirror.com
+TAVERN_PROXY_ALLOWED_HOSTS=*.ugdocker.link,192.168.1.100:18081
 TZ=Asia/Shanghai
 ```
 
@@ -45,7 +46,7 @@ docker compose logs --tail=100 dsh-tavern
 
 说明：
 
-- `DSH_TRUSTED_EXTRA_HOSTS` 填浏览器实际访问的 `NAS局域网IP:宿主机端口`，**不是容器内的 3081**。
+- `DSH_TRUSTED_EXTRA_HOSTS` 填浏览器实际访问的 `NAS局域网IP:宿主机端口`，**不是容器内的 3081 或 8080**。
 - 用 `docker compose` 而不是旧版 `docker-compose`。
 - 如果 NAS 上 `./dsh-tavern-data` 不可用，把 `TAVERN_DATA_DIR` 改成 NAS 上的绝对路径。
 
@@ -55,7 +56,7 @@ docker compose logs --tail=100 dsh-tavern
 docker run -d \
   --name dsh-tavern \
   --restart unless-stopped \
-  -p 18081:3081 \
+  -p 18081:8080 \
   -e DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081 \
   -e TZ=Asia/Shanghai \
   -v /path/to/dsh-tavern-data:/data \
@@ -68,21 +69,24 @@ docker run -d \
 
 在 UGOS 的 Docker 界面创建容器，按下面填写：
 
-| 项目         | 填写                                                 |
-| ------------ | ---------------------------------------------------- |
-| 镜像         | `docker.io/mengsk3/dsh-tavern:latest`                |
-| 容器名称     | `dsh-tavern`                                         |
-| 自动重启     | 开启（unless-stopped / always）                      |
-| 网络模式     | `bridge`                                             |
-| 特权模式     | 关闭                                                 |
-| 端口映射     | 宿主机端口例如 `18081` → 容器端口 `3081`，TCP        |
-| 存储映射     | NAS 上的数据文件夹 → `/data`，读写                   |
-| 环境变量     | `DSH_TRUSTED_EXTRA_HOSTS=<NAS局域网IP>:<宿主机端口>` |
-| 可选环境变量 | `TZ=Asia/Shanghai`                                   |
+| 项目 | 填写 |
+| --- | --- |
+| 镜像 | `docker.io/mengsk3/dsh-tavern:latest` |
+| 容器名称 | `dsh-tavern` |
+| 自动重启 | 开启（unless-stopped / always） |
+| 网络模式 | `bridge` |
+| 特权模式 | 关闭 |
+| 端口映射 | 宿主机端口例如 `18081` → 容器端口 `8080`（兼容代理），TCP |
+| 存储映射 | NAS 上的数据文件夹 → `/data`，读写 |
+| 环境变量 | `DSH_TRUSTED_EXTRA_HOSTS=<NAS局域网IP>:<宿主机端口>` |
+| 兼容代理白名单 | `TAVERN_PROXY_ALLOWED_HOSTS=*.ugdocker.link,<NAS局域网IP>:<宿主机端口>` |
+| 可选环境变量 | `TZ=Asia/Shanghai` |
 
 数据文件夹只需要一个，例如 `共享文件夹/docker/DSH-Tavren/data`。`workspace` 文件夹在这套镜像里用不到，也不需要映射。
 
 镜像自带的 `PATH`、`DSH_TAVERN_HOST`、`DSH_TAVERN_CLI_HOME`、`DSH_TAVERN_NO_OPEN`、`DSH_TAVERN_IMAGE_RELEASE`、`DSH_TAVERN_NPM_REGISTRY` 等默认环境变量请保留；`PUID`、`UID`、`GID` 等 NAS 注入的变量不影响本镜像。
+
+> **关于容器端口 8080 与 3081**：DSH Tavern 本身监听容器内的 `3081`；镜像内置了一个“兼容代理”监听 `8080`。代理先检查传入的 `Host` 是否在 `TAVERN_PROXY_ALLOWED_HOSTS` 白名单中（支持 `*.ugdocker.link`，所以 `cn21/cn34/cn77` 等节点变化不需要改配置），并检查浏览器的 `Origin` 是否与传入的 `Host` 同源；只有校验通过才把 Host/Origin 改写为回环 authority 转给 `3081`。没有配置白名单时只允许 `localhost/127.0.0.1`。**绿联 UGOS 远程访问请把宿主机端口映射到容器的 `8080`**。直接把宿主机端口映射到 `3081` 仍然可用（直连 DSH），但不经过兼容代理。若不需要兼容代理，可设置 `TAVERN_COMPAT_PROXY=0`。
 
 ## 获取访问地址（带 token）
 
@@ -118,12 +122,12 @@ DSH 的 Web 服务有 Host/Origin 信任栅栏。DSH Tavern 命令行版启动�
 
 格式：英文逗号分隔，每项写 `主机名` 或 `主机名:端口`，**不要带 `http://`、路径或末尾斜杠**。
 
-| 访问方式                                           | `DSH_TRUSTED_EXTRA_HOSTS` 应包含                 |
-| -------------------------------------------------- | ------------------------------------------------ |
-| 局域网直连 `http://192.168.1.100:18081/...`        | `192.168.1.100:18081`                            |
+| 访问方式 | `DSH_TRUSTED_EXTRA_HOSTS` 应包含 |
+| --- | --- |
+| 局域网直连 `http://192.168.1.100:18081/...` | `192.168.1.100:18081` |
 | 反向代理/远程域名 `https://tavern.example.com/...` | `tavern.example.com`（HTTPS 默认 443，不写端口） |
-| 非默认端口 `https://tavern.example.com:8443/...`   | `tavern.example.com:8443`                        |
-| VPN 分配的地址 `http://100.x.x.x:18081/...`        | `100.x.x.x:18081`                                |
+| 非默认端口 `https://tavern.example.com:8443/...` | `tavern.example.com:8443` |
+| VPN 分配的地址 `http://100.x.x.x:18081/...` | `100.x.x.x:18081` |
 
 多个地址写在一起：
 
@@ -139,12 +143,12 @@ DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081,tavern.example.com
 
 ### 通过绿联 UGOS 远程访问
 
-UGOS 的远程访问会提供一个形如 `https://app-<...>.cn**.ugdocker.link/` 的域名。它前面有一层 UGOS 远程门户，使用要点：
+UGOS 的远程访问会提供一个形如 `https://app-<...>.cn21.ugdocker.link/` 的域名。它前面有一层 UGOS 远程门户，使用要点：
 
 1. 把该远程域名（**不带** `https://`、**不带**末尾 `/`，HTTPS 默认 443 不用写端口）加入 `DSH_TRUSTED_EXTRA_HOSTS`，例如：
 
    ```text
-   DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081,app-xxxxx-xxxx-xxxxxx.cn**.ugdocker.link
+   DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081,app-xxxxx-xxxx-xxxxxx.cn21.ugdocker.link
    ```
 
    以你 UGOS 远程访问页面当前显示的域名为准；重新配置容器后域名可能会变，要同步修改。
@@ -154,7 +158,6 @@ UGOS 的远程访问会提供一个形如 `https://app-<...>.cn**.ugdocker.link/
    正确操作顺序：
 
    - 先打开远程域名完成 UGOS 登录；
-
    - 在同一个浏览器里，重新打开带最新 token 的完整地址：
 
      ```text
@@ -173,15 +176,18 @@ UGOS 的远程访问会提供一个形如 `https://app-<...>.cn**.ugdocker.link/
 
 ## 环境变量
 
-| 变量                      | 默认值                           | 说明                                                                                                     |
-| ------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `DSH_TRUSTED_EXTRA_HOSTS` | 空                               | 额外受信任的 authority。局域网/远程访问必须设置；多个用英文逗号分隔；格式见上一节。                      |
-| `DSH_TAVERN_PORT`         | `3081`                           | 容器内监听端口。改了它要同步修改端口映射；浏览器的宿主机端口另有其值。一般不用改。                       |
-| `DSH_TAVERN_BIND`         | 自动识别                         | 容器内监听的网卡 IP，一般不用设置；不能填 `0.0.0.0`。                                                    |
-| `DSH_TAVERN_AUTO_UPDATE`  | `1`                              | `1`：镜像版本标记变化时调用官方安装器更新 `/data`（保留数据）；`0`：跳过更新，继续使用数据目录里的版本。 |
-| `DSH_TAVERN_NPM_REGISTRY` | `https://registry.npmmirror.com` | 运行时更新使用的 npm 源；可改为 `https://registry.npmjs.org`。                                           |
-| `DSH_TAVERN_CLI_HOME`     | `/data`                          | DSH Tavern 数据根目录；一般不用改。                                                                      |
-| `TZ`                      | 未设置（UTC）                    | 时区，例如 `Asia/Shanghai`；Compose 配置里默认设置。                                                     |
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `DSH_TRUSTED_EXTRA_HOSTS` | 空 | 额外受信任的 authority。局域网/远程访问必须设置；多个用英文逗号分隔；格式见上一节。 |
+| `DSH_TAVERN_PORT` | `3081` | DSH Tavern 在容器内监听的端口，通常不用改。浏览器访问的宿主机端口是另一个值。 |
+| `TAVERN_PROXY_PORT` | `8080` | 兼容代理在容器内监听的端口，应作为 UGOS/Compose 的端口映射目标。设为 `0` 或 `TAVERN_COMPAT_PROXY=0` 可关闭兼容代理。 |
+| `TAVERN_COMPAT_PROXY` | `1` | `1`：启用兼容代理（8080→3081）；`0`：关闭。 |
+| `TAVERN_PROXY_ALLOWED_HOSTS` | 空（仅回环） | 兼容代理允许的浏览器 Host，英文逗号分隔；支持 `*.ugdocker.link` 与 `host:port`。走 8080 访问时必须把实际访问地址列进去，否则代理返回 403。 |
+| `DSH_TAVERN_BIND` | 自动识别 | 容器内监听的网卡 IP，一般不用设置；不能填 `0.0.0.0`。 |
+| `DSH_TAVERN_AUTO_UPDATE` | `1` | `1`：镜像版本标记变化时调用官方安装器更新 `/data`（保留数据）；`0`：跳过更新，继续使用数据目录里的版本。 |
+| `DSH_TAVERN_NPM_REGISTRY` | `https://registry.npmmirror.com` | 运行时更新使用的 npm 源；可改为 `https://registry.npmjs.org`。 |
+| `DSH_TAVERN_CLI_HOME` | `/data` | DSH Tavern 数据根目录；一般不用改。 |
+| `TZ` | 未设置（UTC） | 时区，例如 `Asia/Shanghai`；Compose 配置里默认设置。 |
 
 以下变量只用于 `docker-compose.yml` / `.env`：`DOCKERHUB_USER`（Docker Hub 用户名，`.env.example` 中为 `mengsk3`）、`DSH_TAVERN_TAG`（拉取标签，默认 `latest`）、`TAVERN_PORT`（宿主机端口，默认 `18081`）、`TAVERN_DATA_DIR`（宿主机数据目录，默认 `./dsh-tavern-data`）。
 
@@ -222,7 +228,7 @@ UGOS 的远程访问会提供一个形如 `https://app-<...>.cn**.ugdocker.link/
 
 - 变量名是 `DSH_TRUSTED_EXTRA_HOSTS`；
 - 值不带 `http://`、路径、末尾 `/`；
-- 端口写的是浏览器地址栏里的**宿主机端口**，例如 `192.168.1.100:36939`，不是 `3081`；
+- 端口写的是浏览器地址栏里的**宿主机端口**，例如 `192.168.1.100:36939`，不是 `3081`/`8080`；
 - 改完环境变量后已重启/重建容器；
 - 日志 `[trusted-hosts] connection.trustedHosts = [...]` 里能看到你的地址。
 
@@ -248,11 +254,12 @@ docker logs --tail=200 dsh-tavern
 
 ### 6. 端口被占用或打不开
 
-确认容器端口映射是 `宿主机端口 → 3081`，并同步修改 `DSH_TRUSTED_EXTRA_HOSTS` 里的端口。UGOS 中随机分配的宿主机端口（例如 `36939`）可以直接使用，但环境变量必须写成 `<NAS局域网IP>:36939`。
+确认容器端口映射是 `宿主机端口 → 8080`（兼容代理，推荐；或 `→ 3081` 直连），并同步修改 `DSH_TRUSTED_EXTRA_HOSTS` 里的端口。UGOS 中随机分配的宿主机端口（例如 `36939`）可以直接使用，但环境变量必须写成 `<NAS局域网IP>:36939`。如果远程访问仍有 API 403，确认映射到的是 `8080` 而不是 `3081`。
 
 ## 安全提示
 
 - 酒馆可以调用模型、执行工具，带 token 的访问链接就是凭证。只在可信局域网、VPN 或带认证的 HTTPS 反向代理后使用。
+- 兼容代理 8080 有独立的 Host 白名单和 Origin 同源校验，但流量到这里后 DSH 看到的是回环同源请求；不要把 8080 暴露到公网，只允许实际使用的 UGOS 域名/局域网地址。不要设置 `TAVERN_PROXY_ALLOWED_HOSTS=*`。
 - `DSH_TRUSTED_EXTRA_HOSTS` 只填写实际使用的访问地址，不要放行不必要的 authority。
 - 容器默认以 root 运行（与多数 NAS 镜像一致），`/data` 通常是宿主机上的可写目录。不要挂载 Docker socket、宿主根目录等不必要的高权限路径。
 - 不要把包含真实凭据的 `.env`、日志或带 token 的链接提交到 Git 仓库或发给别人。
@@ -265,8 +272,9 @@ docker logs --tail=200 dsh-tavern
 ├── Dockerfile                    # 镜像构建：基于 node:26.14.0-bookworm-slim，安装 DSH Tavern CLI
 ├── entrypoint.sh                 # 首次初始化、自动更新、trusted hosts 注入、启动与守护
 ├── apply-trusted-hosts.mjs       # 写入 connection.trustedHosts 的脚本
+├── compat-proxy.mjs              # 兼容代理（8080→3081，重写 Host/Origin）
 ├── docker-compose.yml / .env.example
-├── _test/apply.test.mjs          # trusted hosts 脚本单元测试
+├── _test/                        # trusted hosts 与兼容代理的单元测试
 └── .github/workflows/publish.yml # 构建 amd64/arm64 并推送 Docker Hub
 ```
 
@@ -274,7 +282,7 @@ docker logs --tail=200 dsh-tavern
 
 ```sh
 docker build -t dsh-tavern:local --build-arg IMAGE_RELEASE=dev .
-docker run -d --name dsh-tavern-test -p 18081:3081 \
+docker run -d --name dsh-tavern-test -p 18081:8080 \
   -e DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081 \
   -v /path/to/test-data:/data dsh-tavern:local
 ```
@@ -283,6 +291,7 @@ docker run -d --name dsh-tavern-test -p 18081:3081 \
 
 ```sh
 node _test/apply.test.mjs
+node _test/proxy.test.mjs
 ```
 
 GitHub Actions 自动构建说明：

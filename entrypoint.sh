@@ -91,15 +91,39 @@ fi
 
 cleanup() {
   log "收到停止信号，正在停止 DSH Tavern（PID ${PID}）……"
+  if [ -n "${PROXY_PID:-}" ]; then
+    kill "${PROXY_PID}" 2>/dev/null || true
+  fi
   dsh-tavern stop || true
   exit 0
 }
 trap cleanup TERM INT
 
+PROXY_PID=""
+PROXY_PORT="${TAVERN_PROXY_PORT:-8080}"
+if [ "${TAVERN_COMPAT_PROXY:-1}" = "1" ] && [ "${PROXY_PORT}" != "0" ]; then
+  log "启动兼容代理：容器端口 ${PROXY_PORT} → ${DSH_TAVERN_BIND}:${DSH_TAVERN_PORT}（后端 Host/Origin 改写为 127.0.0.1:${DSH_TAVERN_PORT}）"
+  TAVERN_PROXY_PORT="${PROXY_PORT}" node /usr/local/bin/compat-proxy.mjs &
+  PROXY_PID=$!
+  sleep 1
+  if ! kill -0 "${PROXY_PID}" 2>/dev/null; then
+    log "兼容代理启动失败（端口 ${PROXY_PORT} 可能被占用，可设置 TAVERN_COMPAT_PROXY=0 关闭代理）。"
+    dsh-tavern stop || true
+    exit 1
+  fi
+fi
+
 log "DSH Tavern 正在运行：PID ${PID}。从上方日志里复制带 token 的完整地址，把主机:端口换成 NAS 的局域网 IP 与宿主机端口后再打开。"
+if [ -n "${PROXY_PID}" ]; then
+  log "推荐把宿主机端口映射到容器的 ${PROXY_PORT}（兼容代理），这样局域网、UGOS 远程入口等都可用；直连 3081 仍然可用。"
+fi
 
 # dsh-tavern start 会 fork 并立即返回，这里守住服务进程，避免容器直接退出。
 while kill -0 "${PID}" 2>/dev/null; do
+  if [ -n "${PROXY_PID}" ] && ! kill -0 "${PROXY_PID}" 2>/dev/null; then
+    log "兼容代理进程已退出，容器退出。"
+    exit 1
+  fi
   sleep 2
 done
 

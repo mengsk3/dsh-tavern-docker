@@ -8,11 +8,18 @@ services:
     # 只发布到宿主机端口；界面链接带访问 token，请不要把端口直接暴露到公网。
     # 局域网访问示例：http://<NAS局域网IP>:<TAVERN_PORT>/
     ports:
-      - "${TAVERN_PORT:-18081}:3081"
+      # 容器内的 8080 是兼容代理（重写 Host/Origin 后转发给 DSH 的 3081），
+      # 适合局域网和 UGOS 远程访问；想直连 DSH 也可以把 8080 改成 3081。
+      - "${TAVERN_PORT:-18081}:8080"
 
     environment:
       # 容器内监听端口，与上面的 3081 保持一致。
       DSH_TAVERN_PORT: "3081"
+      # 兼容代理监听端口，对应上面的端口映射目标 8080。
+      TAVERN_PROXY_PORT: "8080"
+      # 兼容代理允许的浏览器 Host（逗号分隔，支持 *.ugdocker.link 和 host:port）。
+      # 留空时只允许 localhost/127.0.0.1；局域网/UGOS 远程访问必须填写。
+      TAVERN_PROXY_ALLOWED_HOSTS: "${TAVERN_PROXY_ALLOWED_HOSTS:-}"
       # 留空则由入口脚本自动识别容器自己的 IPv4；一般不需要设置。
       DSH_TAVERN_BIND: "${DSH_TAVERN_BIND:-}"
       # 关键：浏览器地址栏里 NAS 的 authority（host 或 host:port）。

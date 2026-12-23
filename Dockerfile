@@ -44,10 +44,11 @@ RUN install -d /usr/local/share/dsh-tavern \
 
 COPY entrypoint.sh /usr/local/bin/dsh-tavern-entrypoint.sh
 COPY apply-trusted-hosts.mjs /usr/local/bin/apply-trusted-hosts.mjs
-RUN chmod 755 /usr/local/bin/dsh-tavern-entrypoint.sh /usr/local/bin/apply-trusted-hosts.mjs
+COPY compat-proxy.mjs /usr/local/bin/compat-proxy.mjs
+RUN chmod 755 /usr/local/bin/dsh-tavern-entrypoint.sh /usr/local/bin/apply-trusted-hosts.mjs /usr/local/bin/compat-proxy.mjs
 
 # 运行时的数据目录由 entrypoint.sh 在卷内初始化。
 WORKDIR /data
-EXPOSE 3081
+EXPOSE 3081 8080
 
 ENTRYPOINT ["tini", "--", "/usr/local/bin/dsh-tavern-entrypoint.sh"]
