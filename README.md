@@ -143,12 +143,12 @@ DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081,tavern.example.com
 
 ### 通过绿联 UGOS 远程访问
 
-UGOS 的远程访问会提供一个形如 `https://app-<...>.cn21.ugdocker.link/` 的域名。它前面有一层 UGOS 远程门户，使用要点：
+UGOS 的远程访问会提供一个形如 `https://app-<...>.cnxx.ugdocker.link/` 的域名。它前面有一层 UGOS 远程门户，使用要点：
 
 1. 把该远程域名（**不带** `https://`、**不带**末尾 `/`，HTTPS 默认 443 不用写端口）加入 `DSH_TRUSTED_EXTRA_HOSTS`，例如：
 
    ```text
-   DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081,app-xxxxx-xxxx-xxxxxx.cn21.ugdocker.link
+   DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081,app-xxxxx-xxxx-xxxxxx.cnxx.ugdocker.link
    ```
 
    以你 UGOS 远程访问页面当前显示的域名为准；重新配置容器后域名可能会变，要同步修改。
