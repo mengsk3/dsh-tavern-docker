@@ -26,6 +26,13 @@ services:
       # 设为 1 时，直接打开根地址（无 token）会自动用日志里的当前 token 登录，
       # 效果类似原版酒馆“打开地址就能进”。会降低安全性，只在可信内网使用。
       TAVERN_OPEN_LOGIN: "${TAVERN_OPEN_LOGIN:-0}"
+      # 可选：独立登录页。设置密码后，访问根地址会先跳到 /__login，
+      # 登录成功才可使用；登录后会自动完成 DSH token 登录，用户无需接触 token。
+      TAVERN_LOGIN_USER: "${TAVERN_LOGIN_USER:-admin}"
+      TAVERN_LOGIN_PASSWORD: "${TAVERN_LOGIN_PASSWORD:-}"
+      TAVERN_LOGIN_SECRET: "${TAVERN_LOGIN_SECRET:-}"
+      TAVERN_LOGIN_DAYS: "${TAVERN_LOGIN_DAYS:-30}"
+      TAVERN_LOGIN_COOKIE_SECURE: "${TAVERN_LOGIN_COOKIE_SECURE:-0}"
       # 留空则由入口脚本自动识别容器自己的 IPv4；一般不需要设置。
       DSH_TAVERN_BIND: "${DSH_TAVERN_BIND:-}"
       # 关键：浏览器地址栏里 NAS 的 authority（host 或 host:port）。

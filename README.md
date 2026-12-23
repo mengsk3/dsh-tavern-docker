@@ -146,6 +146,24 @@ TAVERN_OPEN_LOGIN=1
 
 此时直接打开 `http://<NAS局域网IP>:<宿主机端口>/` 或 UGOS 远程根地址，兼容代理发现未登录的根页面返回 401，会自动读取当前 token 并 303 跳转登录。**这相当于关闭了酒馆自身的 token 门槛**，安全性只靠网络边界（局域网 / UGOS 远程门户登录）和 `TAVERN_PROXY_ALLOWED_HOSTS` 白名单；同网段任何人都能直接进入酒馆，所以只在完全可信的内网使用，不要公网暴露。默认 `0` 关闭。
 
+### 独立登录页（可选，推荐给多人/远程使用）
+
+如果希望在进入酒馆之前先经过自己的用户名密码登录页，而不是直接放行或靠固定书签，可以设置：
+
+```text
+TAVERN_LOGIN_USER=admin
+TAVERN_LOGIN_PASSWORD=<一串足够长的随机密码>
+```
+
+设置后：
+
+- 访问根地址会先跳转到 `/__login`，显示独立的“DSH Tavern 登录”页面；
+- 输入正确的用户名和密码后，代理签发一个带 HMAC 签名的 `HttpOnly; SameSite=Lax` 登录 Cookie（默认 30 天，可用 `TAVERN_LOGIN_DAYS` 调整）；
+- 登录成功后会自动完成 DSH token 登录，用户不需要接触 token，也不需要 `TAVERN_OPEN_LOGIN`；
+- 访问 `/__logout` 可清除代理登录 Cookie 并回到登录页。
+
+可选变量：`TAVERN_LOGIN_SECRET`（Cookie 签名密钥；不填会从密码派生，改密码即失效）、`TAVERN_LOGIN_DAYS`（默认 30）、`TAVERN_LOGIN_COOKIE_SECURE=1`（访问始终为 HTTPS 时给 Cookie 加 Secure；局域网 HTTP 访问时不要开启）。设置 `TAVERN_LOGIN_PASSWORD` 后，请使用登录页，不要再依赖 `TAVERN_AUTO_LOGIN_KEY` 或 `TAVERN_OPEN_LOGIN`。密码以环境变量明文保存，请使用强密码并保护好 NAS 的 Docker 配置。
+
 ## 局域网、远程访问与信任地址
 
 DSH 的 Web 服务有 Host/Origin 信任栅栏。DSH Tavern 命令行版启动时只会把容器内绑定地址加入信任列表，所以从 NAS 的局域网 IP 或远程域名访问时，必须通过 `DSH_TRUSTED_EXTRA_HOSTS` 放行浏览器地址栏里的 authority。
@@ -215,6 +233,11 @@ UGOS 的远程访问会提供一个形如 `https://app-<...>.cn21.ugdocker.link/
 | `TAVERN_PROXY_ALLOWED_HOSTS` | 空（仅回环） | 兼容代理允许的浏览器 Host，英文逗号分隔；支持 `*.ugdocker.link` 与 `host:port`。走 8080 访问时必须把实际访问地址列进去，否则代理返回 403。 |
 | `TAVERN_AUTO_LOGIN_KEY` | 空（不启用） | 自动登录书签的固定密钥。设置后访问 `/__tavern_login?key=<密钥>` 会自动读取当前 token 并登录；不设置则该入口关闭。 |
 | `TAVERN_OPEN_LOGIN` | `0` | `1`：直接打开根地址就自动用当前 token 登录（类似原版酒馆），无需 token/书签；会降低安全性，仅建议可信内网使用。 |
+| `TAVERN_LOGIN_USER` | `admin` | 独立登录页的用户名（启用 `TAVERN_LOGIN_PASSWORD` 后生效）。 |
+| `TAVERN_LOGIN_PASSWORD` | 空（不启用） | 设置后启用独立登录页；进入前必须输入该密码。 |
+| `TAVERN_LOGIN_SECRET` | 从密码派生 | 登录 Cookie 的 HMAC 签名密钥，可选。 |
+| `TAVERN_LOGIN_DAYS` | `30` | 登录 Cookie 有效天数。 |
+| `TAVERN_LOGIN_COOKIE_SECURE` | `0` | `1` 时给登录 Cookie 加 `Secure`；仅当访问始终是 HTTPS 时开启。 |
 | `DSH_TAVERN_BIND` | 自动识别 | 容器内监听的网卡 IP，一般不用设置；不能填 `0.0.0.0`。 |
 | `DSH_TAVERN_AUTO_UPDATE` | `1` | `1`：镜像版本标记变化时调用官方安装器更新 `/data`（保留数据）；`0`：跳过更新，继续使用数据目录里的版本。 |
 | `DSH_TAVERN_NPM_REGISTRY` | `https://registry.npmmirror.com` | 运行时更新使用的 npm 源；可改为 `https://registry.npmjs.org`。 |

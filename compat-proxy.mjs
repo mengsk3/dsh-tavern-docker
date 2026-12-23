@@ -21,7 +21,7 @@
 //   3. WebSocket 升级请求走同样的 Host/Origin 校验与改写。
 
 import http from 'node:http'
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 
 const targetHost = process.env.DSH_TAVERN_BIND || '127.0.0.1'
@@ -30,6 +30,16 @@ const listenPort = Number(process.env.TAVERN_PROXY_PORT || 8080)
 const rawAllowList = String(process.env.TAVERN_PROXY_ALLOWED_HOSTS || '').trim()
 const autoLoginKey = String(process.env.TAVERN_AUTO_LOGIN_KEY || '')
 const openLogin = process.env.TAVERN_OPEN_LOGIN === '1'
+const loginUser = String(process.env.TAVERN_LOGIN_USER || 'admin')
+const loginPassword = String(process.env.TAVERN_LOGIN_PASSWORD || '')
+const loginEnabled = loginPassword.length > 0
+const loginSecret =
+  String(process.env.TAVERN_LOGIN_SECRET || '') ||
+  (loginEnabled ? createHash('sha256').update(`tavern-login:${loginPassword}`).digest('hex') : '')
+const loginDays = Math.max(1, Number(process.env.TAVERN_LOGIN_DAYS || 30) || 30)
+const loginCookieSecure = process.env.TAVERN_LOGIN_COOKIE_SECURE === '1'
+const loginCookieName = 'tavern_login'
+const directLogin = openLogin || loginEnabled
 const tokenLogFile =
   process.env.TAVERN_TOKEN_LOG_FILE ||
   `${process.env.DSH_TAVERN_CLI_HOME || '/data'}/logs/tavern.log`
@@ -194,6 +204,138 @@ function handleAutoLogin(req, res, requestUrl) {
   res.end()
 }
 
+function loginPageHtml(errorMessage) {
+  const errorBlock = errorMessage ? `<div class="error">${errorMessage}</div>` : ''
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSH Tavern 登录</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f4f1ec; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "Microsoft YaHei", sans-serif; color: #2c2420; }
+  .card { width: min(92vw, 380px); padding: 34px 30px 30px; background: #fff; border-radius: 18px; box-shadow: 0 18px 50px rgba(60, 40, 30, .14); }
+  .brand { font-size: 26px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 4px; }
+  .brand span { color: #d97979; }
+  .subtitle { font-size: 13px; color: #8b7c72; margin-bottom: 24px; }
+  label { display: block; font-size: 13px; font-weight: 600; margin: 14px 0 6px; color: #5b4d45; }
+  input { width: 100%; height: 42px; padding: 0 12px; border: 1px solid #dcd3cb; border-radius: 10px; background: #fbf9f7; font-size: 15px; outline: none; }
+  input:focus { border-color: #d97979; box-shadow: 0 0 0 3px rgba(217, 121, 121, .14); }
+  button { width: 100%; height: 44px; margin-top: 22px; border: 0; border-radius: 10px; background: #b95f5f; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+  button:hover { background: #a85050; }
+  .error { margin-top: 16px; padding: 10px 12px; border-radius: 9px; background: #fdecec; color: #b42318; font-size: 13px; }
+  .hint { margin-top: 18px; font-size: 12px; color: #9a8d84; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <form class="card" method="post" action="/__login">
+    <div class="brand">DSH <span>Tavern</span></div>
+    <div class="subtitle">酒馆 · 请输入登录凭据</div>
+    <label for="username">用户名</label>
+    <input id="username" name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus>
+    <label for="password">密码</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit">进入酒馆</button>
+    ${errorBlock}
+    <div class="hint">登录状态会保存在本浏览器中；清除浏览器数据或退出后需要重新登录。</div>
+  </form>
+</body>
+</html>`
+}
+
+function signLoginCookie(expiresAt) {
+  const signature = createHmac('sha256', loginSecret).update(`${loginUser}\n${expiresAt}`).digest('base64url')
+  return `${expiresAt}.${signature}`
+}
+
+function loginCookieHeader(value, maxAgeSeconds) {
+  const expires = new Date(Date.now() + maxAgeSeconds * 1000).toUTCString()
+  return `${loginCookieName}=${value}; Max-Age=${maxAgeSeconds}; Expires=${expires}; Path=/; HttpOnly; SameSite=Lax${loginCookieSecure ? '; Secure' : ''}`
+}
+
+function hasValidLogin(req) {
+  if (!loginEnabled) return true
+  const header = String(req.headers.cookie || '')
+  let raw
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=')
+    if (index < 0) continue
+    if (part.slice(0, index).trim() === loginCookieName) {
+      raw = part.slice(index + 1).trim()
+      break
+    }
+  }
+  if (!raw) return false
+  const dot = raw.indexOf('.')
+  if (dot <= 0) return false
+  const expiresAt = Number(raw.slice(0, dot))
+  const signature = raw.slice(dot + 1)
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return false
+  const expected = createHmac('sha256', loginSecret)
+    .update(`${loginUser}\n${expiresAt}`)
+    .digest('base64url')
+  if (signature.length !== expected.length) return false
+  return timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
+}
+
+function handleLogin(req, res) {
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    if (hasValidLogin(req)) {
+      res.writeHead(303, { Location: '/', 'Cache-Control': 'no-store' })
+      res.end()
+      return
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Frame-Options': 'DENY',
+    })
+    res.end(req.method === 'HEAD' ? undefined : loginPageHtml(''))
+    return
+  }
+  if (req.method !== 'POST') {
+    res.writeHead(405, { Allow: 'GET, HEAD, POST', 'Content-Type': 'text/plain; charset=utf-8' })
+    res.end('method not allowed')
+    return
+  }
+
+  let body = ''
+  let tooLarge = false
+  req.setEncoding('utf8')
+  req.on('data', (chunk) => {
+    body += chunk
+    if (body.length > 16384) {
+      tooLarge = true
+      req.destroy()
+    }
+  })
+  req.on('end', () => {
+    if (tooLarge) return
+    const form = new URLSearchParams(body)
+    const user = form.get('username') || ''
+    const password = form.get('password') || ''
+    if (keysEqual(user, loginUser) && keysEqual(password, loginPassword)) {
+      const maxAgeSeconds = Math.floor(loginDays * 86400)
+      const expiresAt = Date.now() + maxAgeSeconds * 1000
+      res.writeHead(303, {
+        Location: '/',
+        'Set-Cookie': loginCookieHeader(signLoginCookie(expiresAt), maxAgeSeconds),
+        'Cache-Control': 'no-store',
+        'Referrer-Policy': 'no-referrer',
+      })
+      res.end()
+      return
+    }
+    res.writeHead(401, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Frame-Options': 'DENY',
+    })
+    res.end(loginPageHtml('用户名或密码不正确'))
+  })
+}
+
 function rewriteRequestHeaders(source) {
   const headers = { ...source }
   headers.host = internalAuthority
@@ -238,6 +380,33 @@ const server = http.createServer((req, res) => {
     res.end('compat-proxy: invalid URL')
     return
   }
+
+  if (loginEnabled) {
+    if (requestUrl.pathname === '/__login') {
+      handleLogin(req, res)
+      return
+    }
+    if (requestUrl.pathname === '/__logout') {
+      res.writeHead(303, {
+        Location: '/__login',
+        'Set-Cookie': `${loginCookieName}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax${loginCookieSecure ? '; Secure' : ''}`,
+        'Cache-Control': 'no-store',
+      })
+      res.end()
+      return
+    }
+    if (!hasValidLogin(req)) {
+      if ((req.method === 'GET' || req.method === 'HEAD') && !requestUrl.pathname.startsWith('/api/')) {
+        res.writeHead(303, { Location: '/__login', 'Cache-Control': 'no-store' })
+        res.end()
+      } else {
+        res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })
+        res.end('login required')
+      }
+      return
+    }
+  }
+
   if (autoLoginKey && requestUrl.pathname === '/__tavern_login') {
     handleAutoLogin(req, res, requestUrl)
     return
@@ -255,7 +424,7 @@ const server = http.createServer((req, res) => {
   upstream.on('response', (upstreamRes) => {
     // 可选“原版酒馆式”直接进入：未登录的根页面返回 401 时，自动用日志里的当前 token 跳转登录。
     if (
-      openLogin &&
+      directLogin &&
       upstreamRes.statusCode === 401 &&
       (req.method === 'GET' || req.method === 'HEAD') &&
       requestUrl.pathname === '/' &&
@@ -301,6 +470,10 @@ server.on('upgrade', (req, socket, head) => {
   socket.on('error', () => {})
   if (!isAllowedRequest(req.headers)) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
+    return
+  }
+  if (loginEnabled && !hasValidLogin(req)) {
+    socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
     return
   }
 
@@ -349,6 +522,7 @@ server.listen(listenPort, '0.0.0.0', () => {
     `[compat-proxy] 监听 0.0.0.0:${listenPort} -> ${targetHost}:${targetPort}；` +
       `后端 Host/Origin 统一改写为 ${internalAuthority}；允许的 Host: ${rawAllowList || '(仅回环地址)'}；` +
       `自动登录入口: ${autoLoginKey ? '/__tavern_login?key=***' : '未启用'}；` +
-      `无需 token 直接打开: ${openLogin ? '开启' : '关闭'}`,
+      `无需 token 直接打开: ${directLogin ? '开启' : '关闭'}；` +
+      `独立登录页: ${loginEnabled ? `开启（用户 ${loginUser}）` : '关闭'}`,
   )
 })

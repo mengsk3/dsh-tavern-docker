@@ -118,6 +118,8 @@ https://<当前UGOS远程域名>/__tavern_login?key=<你的随机密钥>
 
 如果想像原版酒馆一样直接打开地址就进，可设置 `TAVERN_OPEN_LOGIN=1`：未登录的根页面会自动用当前 token 登录，无需书签。该选项会关闭酒馆自身的 token 门槛，仅建议在可信内网使用，不要暴露公网。
 
+如果希望先经过自己的登录页再进入，可设置 `TAVERN_LOGIN_USER`（默认 `admin`）和 `TAVERN_LOGIN_PASSWORD`：访问根地址会先跳转到 `/__login`，输入正确用户名密码后代理签发带 HMAC 签名的 HttpOnly 登录 Cookie（默认 30 天，可用 `TAVERN_LOGIN_DAYS` 调整），并自动完成 DSH token 登录，用户不需要接触 token。访问 `/__logout` 可退出。可选 `TAVERN_LOGIN_SECRET` 作为 Cookie 签名密钥；访问始终为 HTTPS 时可用 `TAVERN_LOGIN_COOKIE_SECURE=1`。密码请使用长随机字符串。
+
 ## 局域网、远程访问与 `DSH_TRUSTED_EXTRA_HOSTS`
 
 DSH 的 Web 服务有 Host/Origin 信任栅栏。DSH Tavern 命令行版启动时只信任容器内绑定地址，因此通过 NAS 局域网 IP 或远程域名访问时，必须把浏览器地址栏里的 authority 加入 `DSH_TRUSTED_EXTRA_HOSTS`。
@@ -174,6 +176,11 @@ UGOS 远程访问会提供形如 `https://app-<...>.cn21.ugdocker.link/` 的域�
 | `TAVERN_PROXY_ALLOWED_HOSTS` | 空（仅回环） | 兼容代理允许的浏览器 Host，逗号分隔；支持 `*.ugdocker.link` 与 `host:port`。通过 8080 访问时必须列出实际访问地址。 |
 | `TAVERN_AUTO_LOGIN_KEY` | 空（不启用） | 自动登录书签的固定密钥；设置后访问 `/__tavern_login?key=<密钥>` 会自动读取最新 token 并登录。 |
 | `TAVERN_OPEN_LOGIN` | `0` | `1`：直接打开根地址自动用当前 token 登录；会降低安全性，仅建议可信内网使用。 |
+| `TAVERN_LOGIN_USER` | `admin` | 独立登录页用户名。 |
+| `TAVERN_LOGIN_PASSWORD` | 空（不启用） | 设置后启用独立登录页，进入酒馆前必须先登录。 |
+| `TAVERN_LOGIN_SECRET` | 从密码派生 | 登录 Cookie 的 HMAC 签名密钥（可选）。 |
+| `TAVERN_LOGIN_DAYS` | `30` | 登录 Cookie 有效天数。 |
+| `TAVERN_LOGIN_COOKIE_SECURE` | `0` | `1` 时给登录 Cookie 加 `Secure`，仅限始终 HTTPS 访问时开启。 |
 | `DSH_TAVERN_BIND` | 自动识别 | 容器内监听的网卡 IP；一般不用设置，不能填 `0.0.0.0`。 |
 | `DSH_TAVERN_AUTO_UPDATE` | `1` | `1`：镜像版本变化时自动调用官方安装器更新 `/data`；`0`：跳过更新。 |
 | `DSH_TAVERN_NPM_REGISTRY` | `https://registry.npmmirror.com` | 运行时更新使用的 npm 源；可改为 `https://registry.npmjs.org`。 |
