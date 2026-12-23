@@ -138,6 +138,14 @@ DSH 在首次用 token 登录后会写入一个按浏览器来源区分、默认
 
 兼容代理收到该请求后，会从 `/data/logs/tavern.log` 读取**当前最新的 token**，然后 303 跳转到 `/?token=...`。所以容器重启、token 变化、甚至 UGOS `cnXX` 节点变化，书签都不需要改。该地址包含固定登录密钥，等同于持久凭据，请勿分享；密钥泄露后改掉环境变量并重启容器即可作废。不需要自动登录时不要设置 `TAVERN_AUTO_LOGIN_KEY`。
 
+如果想像原版酒馆一样“直接打开地址就能进，连书签密钥都不要”，可以设置：
+
+```text
+TAVERN_OPEN_LOGIN=1
+```
+
+此时直接打开 `http://<NAS局域网IP>:<宿主机端口>/` 或 UGOS 远程根地址，兼容代理发现未登录的根页面返回 401，会自动读取当前 token 并 303 跳转登录。**这相当于关闭了酒馆自身的 token 门槛**，安全性只靠网络边界（局域网 / UGOS 远程门户登录）和 `TAVERN_PROXY_ALLOWED_HOSTS` 白名单；同网段任何人都能直接进入酒馆，所以只在完全可信的内网使用，不要公网暴露。默认 `0` 关闭。
+
 ## 局域网、远程访问与信任地址
 
 DSH 的 Web 服务有 Host/Origin 信任栅栏。DSH Tavern 命令行版启动时只会把容器内绑定地址加入信任列表，所以从 NAS 的局域网 IP 或远程域名访问时，必须通过 `DSH_TRUSTED_EXTRA_HOSTS` 放行浏览器地址栏里的 authority。
@@ -206,6 +214,7 @@ UGOS 的远程访问会提供一个形如 `https://app-<...>.cn21.ugdocker.link/
 | `TAVERN_COMPAT_PROXY` | `1` | `1`：启用兼容代理（8080→3081）；`0`：关闭。 |
 | `TAVERN_PROXY_ALLOWED_HOSTS` | 空（仅回环） | 兼容代理允许的浏览器 Host，英文逗号分隔；支持 `*.ugdocker.link` 与 `host:port`。走 8080 访问时必须把实际访问地址列进去，否则代理返回 403。 |
 | `TAVERN_AUTO_LOGIN_KEY` | 空（不启用） | 自动登录书签的固定密钥。设置后访问 `/__tavern_login?key=<密钥>` 会自动读取当前 token 并登录；不设置则该入口关闭。 |
+| `TAVERN_OPEN_LOGIN` | `0` | `1`：直接打开根地址就自动用当前 token 登录（类似原版酒馆），无需 token/书签；会降低安全性，仅建议可信内网使用。 |
 | `DSH_TAVERN_BIND` | 自动识别 | 容器内监听的网卡 IP，一般不用设置；不能填 `0.0.0.0`。 |
 | `DSH_TAVERN_AUTO_UPDATE` | `1` | `1`：镜像版本标记变化时调用官方安装器更新 `/data`（保留数据）；`0`：跳过更新，继续使用数据目录里的版本。 |
 | `DSH_TAVERN_NPM_REGISTRY` | `https://registry.npmmirror.com` | 运行时更新使用的 npm 源；可改为 `https://registry.npmjs.org`。 |

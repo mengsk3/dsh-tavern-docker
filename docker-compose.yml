@@ -23,6 +23,9 @@ services:
       # 可选：自动登录书签的固定密钥。设置后访问 /__tavern_login?key=<密钥>
       # 会自动读取当前 token 并登录。留空 = 不启用该入口。
       TAVERN_AUTO_LOGIN_KEY: "${TAVERN_AUTO_LOGIN_KEY:-}"
+      # 设为 1 时，直接打开根地址（无 token）会自动用日志里的当前 token 登录，
+      # 效果类似原版酒馆“打开地址就能进”。会降低安全性，只在可信内网使用。
+      TAVERN_OPEN_LOGIN: "${TAVERN_OPEN_LOGIN:-0}"
       # 留空则由入口脚本自动识别容器自己的 IPv4；一般不需要设置。
       DSH_TAVERN_BIND: "${DSH_TAVERN_BIND:-}"
       # 关键：浏览器地址栏里 NAS 的 authority（host 或 host:port）。

@@ -29,6 +29,7 @@ const targetPort = Number(process.env.DSH_TAVERN_PORT || 3081)
 const listenPort = Number(process.env.TAVERN_PROXY_PORT || 8080)
 const rawAllowList = String(process.env.TAVERN_PROXY_ALLOWED_HOSTS || '').trim()
 const autoLoginKey = String(process.env.TAVERN_AUTO_LOGIN_KEY || '')
+const openLogin = process.env.TAVERN_OPEN_LOGIN === '1'
 const tokenLogFile =
   process.env.TAVERN_TOKEN_LOG_FILE ||
   `${process.env.DSH_TAVERN_CLI_HOME || '/data'}/logs/tavern.log`
@@ -229,19 +230,17 @@ const server = http.createServer((req, res) => {
     return
   }
 
-  if (autoLoginKey) {
-    let requestUrl
-    try {
-      requestUrl = new URL(req.url || '/', 'http://localhost')
-    } catch {
-      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
-      res.end('compat-proxy: invalid URL')
-      return
-    }
-    if (requestUrl.pathname === '/__tavern_login') {
-      handleAutoLogin(req, res, requestUrl)
-      return
-    }
+  let requestUrl
+  try {
+    requestUrl = new URL(req.url || '/', 'http://localhost')
+  } catch {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
+    res.end('compat-proxy: invalid URL')
+    return
+  }
+  if (autoLoginKey && requestUrl.pathname === '/__tavern_login') {
+    handleAutoLogin(req, res, requestUrl)
+    return
   }
 
   let upstream
@@ -254,6 +253,26 @@ const server = http.createServer((req, res) => {
   }
 
   upstream.on('response', (upstreamRes) => {
+    // 可选“原版酒馆式”直接进入：未登录的根页面返回 401 时，自动用日志里的当前 token 跳转登录。
+    if (
+      openLogin &&
+      upstreamRes.statusCode === 401 &&
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      requestUrl.pathname === '/' &&
+      !requestUrl.searchParams.has('token')
+    ) {
+      const token = readCurrentToken()
+      if (token) {
+        upstreamRes.resume()
+        res.writeHead(303, {
+          Location: `/?token=${encodeURIComponent(token)}`,
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer',
+        })
+        res.end()
+        return
+      }
+    }
     try {
       res.writeHead(upstreamRes.statusCode || 502, rewriteResponseHeaders(upstreamRes.headers))
     } catch (error) {
@@ -329,6 +348,7 @@ server.listen(listenPort, '0.0.0.0', () => {
   console.log(
     `[compat-proxy] 监听 0.0.0.0:${listenPort} -> ${targetHost}:${targetPort}；` +
       `后端 Host/Origin 统一改写为 ${internalAuthority}；允许的 Host: ${rawAllowList || '(仅回环地址)'}；` +
-      `自动登录入口: ${autoLoginKey ? '/__tavern_login?key=***' : '未启用'}`,
+      `自动登录入口: ${autoLoginKey ? '/__tavern_login?key=***' : '未启用'}；` +
+      `无需 token 直接打开: ${openLogin ? '开启' : '关闭'}`,
   )
 })

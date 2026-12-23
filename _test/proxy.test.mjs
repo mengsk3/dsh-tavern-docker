@@ -9,6 +9,11 @@ let seen = null
 let upstreamHits = 0
 const upstream = http.createServer((req, res) => {
   upstreamHits += 1
+  if (req.url === '/' && !String(req.headers.cookie || '').includes('dsh-auth-')) {
+    res.writeHead(401, { 'Content-Type': 'text/html; charset=utf-8' })
+    res.end('dsh web authentication required; reopen the URL printed by dsh web.')
+    return
+  }
   if (req.url === '/redirect') {
     const port = upstream.address().port
     res.writeHead(302, { location: `http://127.0.0.1:${port}/after-login` })
@@ -32,13 +37,14 @@ const tokenLog = path.join(tmpdir(), `tavern-proxy-test-${process.pid}.log`)
 writeFileSync(tokenLog, '打开网页：http://172.18.0.5:3081/?token=OLDTOKEN\n打开网页：http://172.18.0.5:3081/?token=NEWTOKEN\n')
 process.env.TAVERN_TOKEN_LOG_FILE = tokenLog
 process.env.TAVERN_AUTO_LOGIN_KEY = 'test-auto-login-secret'
+process.env.TAVERN_OPEN_LOGIN = '1'
 
 await import('../compat-proxy.mjs')
 await new Promise((resolve) => setTimeout(resolve, 200))
 
 function request(path, headers = {}) {
   return new Promise((resolve, reject) => {
-    const method = path === '/redirect' || path.startsWith('/__tavern_login') ? 'GET' : 'POST'
+    const method = path === '/' || path === '/redirect' || path.startsWith('/__tavern_login') ? 'GET' : 'POST'
     const req = http.request(
       { host: '127.0.0.1', port: proxyPort, path, method, headers },
       (res) => {
@@ -49,7 +55,7 @@ function request(path, headers = {}) {
       },
     )
     req.on('error', reject)
-    req.end(path === '/redirect' ? undefined : '{}')
+    req.end(method === 'POST' ? '{}' : undefined)
   })
 }
 
@@ -109,6 +115,17 @@ assert.equal(res.status, 303, res.body)
 assert.equal(res.headers.location, '/?token=NEWTOKEN')
 assert.equal(res.headers['cache-control'], 'no-store')
 console.log('9 auto-login bookmark redirects to latest token ok')
+
+// 10. TAVERN_OPEN_LOGIN=1：不带 token 直接打开根地址，被后端 401 后自动 303 到当前 token。
+res = await request('/', { Host: '192.168.1.100:36939' })
+assert.equal(res.status, 303, res.body)
+assert.equal(res.headers.location, '/?token=NEWTOKEN')
+console.log('10 open-login redirects bare root to current token ok')
+
+// 11. 已带 Cookie 的根请求直接返回页面，不重复跳转。
+res = await request('/', { Host: '192.168.1.100:36939', Cookie: 'dsh-auth-example=value' })
+assert.equal(res.status, 200, res.body)
+console.log('11 open-login leaves valid cookie request alone ok')
 
 upstream.close()
 process.exit(0)
