@@ -86,7 +86,7 @@ docker run -d \
 
 镜像自带的 `PATH`、`DSH_TAVERN_HOST`、`DSH_TAVERN_CLI_HOME`、`DSH_TAVERN_NO_OPEN`、`DSH_TAVERN_IMAGE_RELEASE`、`DSH_TAVERN_NPM_REGISTRY` 等默认环境变量请保留；`PUID`、`UID`、`GID` 等 NAS 注入的变量不影响本镜像。
 
-> **关于容器端口 8080 与 3081**：DSH Tavern 本身监听容器内的 `3081`；镜像内置了一个“兼容代理”监听 `8080`。代理先检查传入的 `Host` 是否在 `TAVERN_PROXY_ALLOWED_HOSTS` 白名单中（支持 `*.ugdocker.link`，所以 `cn21/cn34/cn77` 等节点变化不需要改配置），并检查浏览器的 `Origin` 是否与传入的 `Host` 同源；只有校验通过才把 Host/Origin 改写为回环 authority 转给 `3081`。没有配置白名单时只允许 `localhost/127.0.0.1`。**绿联 UGOS 远程访问请把宿主机端口映射到容器的 `8080`**。直接把宿主机端口映射到 `3081` 仍然可用（直连 DSH），但不经过兼容代理。若不需要兼容代理，可设置 `TAVERN_COMPAT_PROXY=0`。
+> **关于容器端口 8080 与 3081**：DSH Tavern 本身监听容器内的 `3081`；镜像内置了一个“兼容代理”监听 `8080`。代理先检查传入的 `Host` 是否在 `TAVERN_PROXY_ALLOWED_HOSTS` 白名单中（支持 `*.ugdocker.link`，所以 `cnXX` 节点变化不需要改配置，`XX` 是随机数字），并检查浏览器的 `Origin` 是否与传入的 `Host` 同源；只有校验通过才把 Host/Origin 改写为回环 authority 转给 `3081`。没有配置白名单时只允许 `localhost/127.0.0.1`。**绿联 UGOS 远程访问请把宿主机端口映射到容器的 `8080`**。直接把宿主机端口映射到 `3081` 仍然可用（直连 DSH），但不经过兼容代理。若不需要兼容代理，可设置 `TAVERN_COMPAT_PROXY=0`。
 
 ## 获取访问地址（带 token）
 
@@ -191,12 +191,12 @@ DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081,tavern.example.com
 
 ### 通过绿联 UGOS 远程访问
 
-UGOS 的远程访问会提供一个形如 `https://app-<...>.cn21.ugdocker.link/` 的域名。它前面有一层 UGOS 远程门户，使用要点：
+UGOS 的远程访问会提供一个形如 `https://app-<...>.cnXX.ugdocker.link/` 的域名，其中 `cnXX` 的 `XX` 是随机数字（例如 `cn21`、`cn34`、`cn77`，会变化）。它前面有一层 UGOS 门户，使用要点：
 
 1. 把该远程域名（**不带** `https://`、**不带**末尾 `/`，HTTPS 默认 443 不用写端口）加入 `DSH_TRUSTED_EXTRA_HOSTS`，例如：
 
    ```text
-   DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081,app-xxxxx-xxxx-xxxxxx.cn21.ugdocker.link
+   DSH_TRUSTED_EXTRA_HOSTS=192.168.1.100:18081,app-xxxxx-xxxx-xxxxxx.cnXX.ugdocker.link
    ```
 
    以你 UGOS 远程访问页面当前显示的域名为准；重新配置容器后域名可能会变，要同步修改。
