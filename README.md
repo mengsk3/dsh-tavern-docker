@@ -263,6 +263,7 @@ UGOS 的远程访问会提供一个形如 `https://app-<...>.cnXX.ugdocker.link/
 - **首次启动**：入口脚本把镜像内置的 `/opt/dsh-tavern-seed` 复制到 `/data`，不联网。
 - **镜像更新**：拉取新镜像并用同一个 `/data` 重建/重启容器。入口脚本发现 `/data/.image-release` 与镜像版本标记不同，会调用镜像内的官方安装器更新 `/data` 中的程序（需要容器能访问 GitHub 与 npm）。更新失败不会删除现有数据，容器会退出；可设置 `DSH_TAVERN_AUTO_UPDATE=0` 跳过更新并继续使用旧版本。
 - **容器内更新**：`docker exec -it dsh-tavern dsh-tavern update`（或酒馆界面里的检查更新）。
+- 在酒馆页面里自行更新时，安装器会先停止旧服务并安装依赖，再拉起新服务；期间页面可能短暂报 `服务请求失败（HTTP 500）` 或更新状态错误，这是正常的。新版 entrypoint 在检测到 `/data/.tavern-install.lock` 时会等待更新完成（最长 5 分钟）并接管新 PID，不会退出容器。如果日志提示 `INSTALLATION_BUSY` 且确认没有更新在跑，停止容器后删除 `/data/.tavern-install.lock` 再启动。
 - **查看状态**：`docker exec -it dsh-tavern dsh-tavern status`。
 - **重置全部数据**：停止并删除容器后清空 `/data` 对应的宿主机目录，再重新启动；入口脚本会重新从镜像种子初始化。
 - 升级前务必确认 `/data` 已正确挂载到 NAS 目录，否则重建容器会丢数据。

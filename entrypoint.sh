@@ -145,24 +145,40 @@ while :; do
       continue
     fi
 
-    # 更新器可能正在替换文件并重启服务，最多等约 60 秒。
+    # 页面内自行更新时，安装器会先停掉旧服务，再下载/安装依赖，最后才启动新服务；
+    # 这一步在 NAS 上可能持续几分钟。存在安装锁时最多等 5 分钟，不能过早重启或退出。
+    INSTALL_LOCK="${DATA}/.tavern-install.lock"
     WAIT=0
-    while [ "${WAIT}" -lt 30 ]; do
-      sleep 2
-      WAIT=$((WAIT + 1))
+    LOCK_SEEN=0
+    ABSENT=0
+    while [ "${WAIT}" -lt 150 ]; do
       NEW_PID="$(read_pid)"
-      if [ -n "${NEW_PID}" ] && kill -0 "${NEW_PID}" 2>/dev/null; then
+      if [ -n "${NEW_PID}" ] && [ "${NEW_PID}" != "${PID}" ] && kill -0 "${NEW_PID}" 2>/dev/null; then
         break
       fi
+      if [ -e "${INSTALL_LOCK}" ]; then
+        if [ "${LOCK_SEEN}" -eq 0 ]; then
+          log "检测到酒馆正在自行更新/安装（存在 .tavern-install.lock），等待更新完成并拉起新服务（最长 5 分钟）……"
+        fi
+        LOCK_SEEN=1
+        ABSENT=0
+      else
+        ABSENT=$((ABSENT + 1))
+        if [ "${ABSENT}" -ge 8 ]; then
+          break
+        fi
+      fi
+      sleep 2
+      WAIT=$((WAIT + 1))
     done
 
-    if [ -n "${NEW_PID}" ] && kill -0 "${NEW_PID}" 2>/dev/null; then
+    if [ -n "${NEW_PID}" ] && [ "${NEW_PID}" != "${PID}" ] && kill -0 "${NEW_PID}" 2>/dev/null; then
       log "DSH Tavern 已由更新/重启拉起新进程：PID ${PID} → ${NEW_PID}，容器继续运行。"
       PID="${NEW_PID}"
       continue
     fi
 
-    log "DSH Tavern 进程已退出且 60 秒内没有新进程，尝试重新启动服务……"
+    log "DSH Tavern 进程已退出且等待后仍没有新进程，尝试重新启动服务……"
     if dsh-tavern start; then
       NEW_PID="$(read_pid)"
       if [ -n "${NEW_PID}" ] && kill -0 "${NEW_PID}" 2>/dev/null; then
